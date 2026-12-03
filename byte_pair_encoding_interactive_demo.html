@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Byte Pair Encoding (BPE) Interactive Demo</title>
+<style>
+:root{--bg:#f4f7fb;--card:#fff;--ink:#182338;--muted:#64748b;--blue:#315efb;--blue2:#eaf0ff;--line:#dce4f0;--green:#14865b;--amber:#f2a900;--red:#c2414d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:linear-gradient(120deg,#172554,#315efb);color:white;padding:30px 18px;text-align:center}
+header h1{margin:0 0 8px;font-size:clamp(1.6rem,3vw,2.3rem)}header p{margin:0;color:#dce6ff}
+main{max-width:1180px;width:calc(100% - 28px);margin:22px auto 42px}
+.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:16px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 5px 18px #1d35570a;margin-bottom:16px}
+h2{font-size:1.05rem;margin:0 0 12px}h3{font-size:.92rem;margin:14px 0 8px}
+p{line-height:1.6;color:#42516a}.muted{color:var(--muted);font-size:.86rem}
+.controls{display:flex;gap:9px;flex-wrap:wrap;align-items:end}
+.field{flex:1;min-width:180px}label{display:block;font-size:.78rem;color:var(--muted);font-weight:750;margin-bottom:6px}
+input,textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding:11px 12px;font:inherit;outline:none;background:#fff}
+input:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px #315efb20}
+button{border:0;border-radius:9px;background:var(--blue);color:#fff;padding:11px 14px;font:inherit;font-weight:700;cursor:pointer}
+button:hover{filter:brightness(.96)}button.secondary{background:#e9eef7;color:#26344d}button:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.badge{display:inline-block;border-radius:99px;padding:5px 9px;background:var(--blue2);color:#2447bd;font-size:.78rem;font-weight:700}
+.word-list{display:flex;gap:8px;flex-wrap:wrap}.word{background:#f1f5f9;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-weight:650}
+.token-row{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 12px}.token{display:inline-flex;align-items:center;padding:7px 9px;border-radius:7px;background:#eaf0ff;border:1px solid #cbd8ff;color:#213e9c;font-weight:700;font-size:.88rem}.token.merge{background:#fff2cc;border-color:#f5d477;color:#795400}.token.final{background:#e5f7ee;border-color:#b9e7cf;color:#12633f}
+.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:.76rem;text-transform:uppercase;letter-spacing:.04em}tr.best{background:#fff8e5}tr.best td:first-child{font-weight:800}
+.panel{background:#f7f9fc;border:1px solid var(--line);border-radius:11px;padding:12px;margin-top:10px}
+.status{background:#eff4ff;border-radius:10px;padding:11px 12px;color:#2945a0;font-size:.9rem;line-height:1.5;min-height:44px}.status.good{background:#e8f7ef;color:#12633f}.status.warn{background:#fff5df;color:#795400}
+.stepnum{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--blue);color:white;font-weight:800;font-size:.8rem;margin-right:6px}
+ul{padding-left:20px;color:#42516a;line-height:1.65}.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.78rem;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;background:#eaf0ff;border:1px solid #cbd8ff}.legend .yellow{background:#fff2cc;border-color:#f5d477}.legend .green{background:#e5f7ee;border-color:#b9e7cf}
+footer{text-align:center;color:var(--muted);font-size:.8rem;padding:8px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}@media(max-width:500px){.card{padding:14px}.controls{display:grid;grid-template-columns:1fr}.field{min-width:0}}
+</style>
+</head>
+<body>
+<header>
+<h1>Byte Pair Encoding (BPE)</h1>
+<p>Explore how a subword tokenizer learns by repeatedly merging frequent adjacent symbol pairs.</p>
+</header>
+<main>
+<section class="grid">
+ <article class="card">
+  <h2>1. What is BPE?</h2>
+  <p><strong>Byte Pair Encoding (BPE)</strong> is a subword tokenization algorithm. It begins with small units (often characters) and repeatedly joins the most frequent adjacent pair in a training corpus. Each merge creates a larger reusable token.</p>
+  <div class="panel">
+   <strong>Core idea</strong>
+   <p style="margin:6px 0 0">Start small → count adjacent pairs → merge the most frequent pair → repeat.</p>
+  </div>
+  <h3>Why use subwords?</h3>
+  <ul><li>Can represent words not seen during training by combining known subwords.</li><li>Balances character-level and whole-word tokenization.</li><li>Frequently occurring character sequences can become compact tokens.</li></ul>
+ </article>
+ <article class="card">
+  <h2>2. The BPE training loop</h2>
+  <ol style="padding-left:22px;line-height:1.8;color:#42516a">
+   <li>Represent each training word as characters plus an end-of-word marker <code>&lt;/w&gt;</code>.</li>
+   <li>Count every adjacent pair across the corpus.</li>
+   <li>Merge all occurrences of the most frequent pair.</li>
+   <li>Repeat until the chosen number of merges is reached.</li>
+  </ol>
+  <p class="muted">This demo uses word frequencies as weights. The end marker helps distinguish word endings.</p>
+ </article>
+</section>
+
+<section class="card">
+ <h2>3. Build a tokenizer interactively</h2>
+ <p class="muted">Edit the tiny training corpus (one word per line). Repeated words are allowed and act as frequency weights.</p>
+ <div class="controls">
+  <div class="field" style="flex:2">
+   <label for="corpus">TRAINING CORPUS</label>
+   <textarea id="corpus" rows="4" spellcheck="false">low
+lower
+newest
+widest
+low
+lower</textarea>
+  </div>
+  <div class="field" style="max-width:190px">
+   <label for="mergeLimit">NUMBER OF MERGES</label>
+   <input id="mergeLimit" type="number" min="1" max="30" value="8">
+  </div>
+ </div>
+ <div class="actions">
+  <button id="startBtn">Start / reset training</button>
+  <button id="nextBtn" class="secondary">Perform next merge →</button>
+  <button id="allBtn" class="secondary">Run all merges</button>
+  <button id="resetBtn" class="secondary">Restore example</button>
+ </div>
+ <div id="trainingStatus" class="status" style="margin-top:12px" aria-live="polite">Ready. Start training to calculate the pair frequencies.</div>
+</section>
+
+<section class="grid">
+ <article class="card">
+  <h2><span class="stepnum">A</span>Current pair frequencies</h2>
+  <p class="muted">The pair at the top is selected for the next merge. Counts include all corpus word occurrences.</p>
+  <div class="table-wrap">
+   <table><thead><tr><th>Adjacent pair</th><th>Frequency</th><th>Example</th></tr></thead><tbody id="pairTable"><tr><td colspan="3" class="muted">Start training to see pair counts.</td></tr></tbody></table>
+  </div>
+ </article>
+ <article class="card">
+  <h2><span class="stepnum">B</span>Merge history</h2>
+  <p class="muted">Each row shows the pair that was joined to create a new token.</p>
+  <div id="history" class="panel muted">No merges yet.</div>
+  <div class="legend"><span><i></i>Current symbols</span><span><i class="yellow"></i>Next merge</span><span><i class="green"></i>Final tokenization</span></div>
+ </article>
+</section>
+
+<section class="card">
+ <h2>4. Watch the corpus change</h2>
+ <p class="muted">The rows below show the current segmentation after the merges performed so far.</p>
+ <div id="segmentedCorpus"></div>
+</section>
+
+<section class="card">
+ <h2>5. Try tokenizing a new word</h2>
+ <p class="muted">After training, enter a word that was not necessarily in the training corpus. The learned merge rules are applied in order.</p>
+ <div class="controls">
+  <div class="field"><label for="testWord">WORD TO TOKENIZE</label><input id="testWord" value="lowest" placeholder="Type a word"></div>
+  <button id="tokenizeBtn">Tokenize word</button>
+ </div>
+ <div id="testOutput" class="panel muted" style="margin-top:12px">Train the tokenizer, then tokenize a word here.</div>
+</section>
+<footer>Educational BPE simulator · Tie-breaking is deterministic: alphabetical pair order.</footer>
+</main>
+<script>
+(() => {
+ const $ = id => document.getElementById(id);
+ const example = 'low\\nlower\\nnewest\\nwidest\\nlow\\nlower';
+ let corpusWords=[], sequences=[], merges=[], limit=8, trained=false, lastPair=null;
+ const marker='</w>';
+ const splitWords = text => text.split(/\\s+/).map(w=>w.trim()).filter(Boolean);
+ const initial = word => [...Array.from(word), marker];
+ const display = seq => seq.map(s=>s===marker?'▁':s).join(' ');
+ function pairCounts() {
+   const counts=new Map(), examples=new Map();
+   sequences.forEach((seq,wi)=>{
+     for(let i=0;i<seq.length-1;i++){
+       const key=JSON.stringify([seq[i],seq[i+1]]);
+       counts.set(key,(counts.get(key)||0)+1);
+       if(!examples.has(key)) examples.set(key, `${seq[i]} + ${seq[i+1]}`);
+     }
+   });
+   return [...counts.entries()].map(([key,count])=>({pair:JSON.parse(key),count,example:examples.get(key)}))
+    .sort((a,b)=>b.count-a.count || (a.pair.join(' ').localeCompare(b.pair.join(' '))));
+ }
+ function mergePair(pair) {
+   sequences=sequences.map(seq=>{
+     const out=[];
+     for(let i=0;i<seq.length;i++){
+       if(i<seq.length-1 && seq[i]===pair[0] && seq[i+1]===pair[1]){
+         out.push(pair[0]+pair[1]); i++;
+       } else out.push(seq[i]);
+     }
+     return out;
+   });
+ }
+ function showPairs() {
+   const rows=pairCounts();
+   const body=$('pairTable'); body.innerHTML='';
+   if(!rows.length){body.innerHTML='<tr><td colspan="3" class="muted">No adjacent pairs remain.</td></tr>';return;}
+   rows.slice(0,12).forEach((r,i)=>{
+     const tr=document.createElement('tr'); if(i===0)tr.className='best';
+     const pair=r.pair.map(x=>x===marker?'▁':x).join(' + ');
+     tr.innerHTML=`<td>${escapeHtml(pair)}</td><td>${r.count}</td><td>${escapeHtml(r.example.replaceAll(marker,'▁'))}</td>`;
+     body.appendChild(tr);
+   });
+ }
+ function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+ function showHistory(){
+   $('history').innerHTML=merges.length?merges.map((m,i)=>`<div style="padding:5px 0;border-bottom:1px solid #e2e8f0"><b>${i+1}.</b> ${escapeHtml(m.pair.map(x=>x===marker?'▁':x).join(' + '))} <span style="color:#14865b">→ ${escapeHtml(m.token.replace(marker,'▁'))}</span> <span class="muted">(count ${m.count})</span></div>`).join(''):'No merges yet.';
+ }
+ function showSequences(){
+   $('segmentedCorpus').innerHTML=sequences.map((seq,i)=>`<div style="padding:8px 0;border-bottom:1px solid #edf1f6"><div class="muted" style="margin-bottom:5px">Word ${i+1}: <b>${escapeHtml(corpusWords[i])}</b></div><div class="token-row">${seq.map(s=>`<span class="token">${escapeHtml(s===marker?'▁':s)}</span>`).join('')}</div></div>`).join('');
+ }
+ function update(){
+   showPairs();showHistory();showSequences();
+   $('nextBtn').disabled=!trained || merges.length>=limit || pairCounts().length===0;
+   $('allBtn').disabled=!trained || merges.length>=limit || pairCounts().length===0;
+   $('tokenizeBtn').disabled=!trained;
+ }
+ function start(){
+   corpusWords=splitWords($('corpus').value);
+   limit=Math.max(1,Math.min(30,Number($('mergeLimit').value)||1));
+   if(!corpusWords.length){$('trainingStatus').textContent='Enter at least one word in the corpus.';return;}
+   if(corpusWords.some(w=>!/[\\p{L}\\p{N}]/u.test(w))){$('trainingStatus').textContent='Please use words containing letters or numbers.';return;}
+   sequences=corpusWords.map(initial);merges=[];trained=true;lastPair=null;
+   $('trainingStatus').textContent=`Training initialized with ${corpusWords.length} word occurrences. Each word starts as characters plus the ▁ end-of-word marker.`;
+   update();
+ }
+ function next(){
+   if(!trained)return;
+   if(merges.length>=limit){$('trainingStatus').textContent=`Reached the requested limit of ${limit} merges.`;return;}
+   const rows=pairCounts();
+   if(!rows.length){$('trainingStatus').textContent='No adjacent pairs remain. Training is complete.';update();return;}
+   const best=rows[0], token=best.pair.join('');
+   mergePair(best.pair);merges.push({pair:best.pair,count:best.count,token});
+   $('trainingStatus').innerHTML=`<b>Merge ${merges.length}:</b> joined <b>${escapeHtml(best.pair.map(x=>x===marker?'▁':x).join(' + '))}</b> into <b>${escapeHtml(token.replace(marker,'▁'))}</b>. It appeared ${best.count} time(s) as an adjacent pair.`;
+   update();
+   if(merges.length>=limit)$('trainingStatus').innerHTML+=` <b>Merge limit reached.</b>`;
+ }
+ function tokenize(){
+   const word=$('testWord').value.trim();
+   if(!word){$('testOutput').textContent='Enter a word to tokenize.';return;}
+   let seq=initial(word), trace=[];
+   merges.forEach((m,i)=>{
+     const before=seq.slice(); const after=[];
+     for(let j=0;j<seq.length;j++){
+       if(j<seq.length-1&&seq[j]===m.pair[0]&&seq[j+1]===m.pair[1]){after.push(m.token);j++;}
+       else after.push(seq[j]);
+     }
+     seq=after;
+     if(seq.join('|')!==before.join('|'))trace.push(`Merge ${i+1}: ${m.pair.map(x=>x===marker?'▁':x).join(' + ')} → ${m.token.replace(marker,'▁')}`);
+   });
+   $('testOutput').innerHTML=`<div class="muted">Input word</div><b>${escapeHtml(word)}</b><div class="muted" style="margin-top:10px">Final subword tokens</div><div class="token-row">${seq.map(s=>`<span class="token final">${escapeHtml(s===marker?'▁':s)}</span>`).join('')}</div><div class="muted">${seq.length} token(s) · Applied ${trace.length} learned merge rule(s).</div><div style="margin-top:10px">${trace.length?trace.map(t=>`<div class="muted">• ${escapeHtml(t)}</div>`).join(''):'No learned merge rule matched; the word remains at character level.'}</div>`;
+ }
+ $('startBtn').addEventListener('click',start);
+ $('nextBtn').addEventListener('click',next);
+ $('allBtn').addEventListener('click',()=>{let safety=0;while(trained&&merges.length<limit&&pairCounts().length&&safety++<30)next();});
+ $('resetBtn').addEventListener('click',()=>{$('corpus').value=example;$('mergeLimit').value=8;start();});
+ $('tokenizeBtn').addEventListener('click',tokenize);
+ $('testWord').addEventListener('keydown',e=>{if(e.key==='Enter')tokenize();});
+ start();
+})();
+</script>
+</body>
+</html>
